@@ -72,7 +72,7 @@ class SupabaseAuthTests(unittest.TestCase):
         with patch.object(auth, 'get_auth_client', side_effect=UATBlocked('blocked endpoint')):
             success, message = auth.sign_in_with_email('owner@example.test', 'secret')
         self.assertFalse(success)
-        self.assertIn('not enabled for this deployment', message)
+        self.assertIn('blocked by the deployment endpoint policy', message)
         self.assertNotIn('incorrect', message)
 
     def test_endpoint_policy_failure_clears_supabase_session(self):
@@ -84,60 +84,6 @@ class SupabaseAuthTests(unittest.TestCase):
         self.assertNotIn('supabase_access_token', self.state)
         self.assertNotIn('supabase_refresh_token', self.state)
         self.assertFalse(self.state['authenticated'])
-
-    def test_google_oauth_requires_the_local_callback_and_complete_credentials(self):
-        settings = {
-            'redirect_uri': auth.GOOGLE_OIDC_REDIRECT_URI,
-            'cookie_secret': 'c' * 40,
-            'client_id': '123456789012-test.apps.googleusercontent.com',
-            'client_secret': 'synthetic-client-secret',
-            'server_metadata_url': auth.GOOGLE_OIDC_METADATA_URL,
-        }
-        self.assertTrue(auth.google_oauth_configured(settings))
-        for key, value in (
-            ('redirect_uri', 'http://localhost:8502/oauth2callback'),
-            ('server_metadata_url', 'https://unapproved.invalid/openid'),
-            ('cookie_secret', 'short'),
-            ('client_id', 'not-a-google-client-id'),
-            ('client_secret', ''),
-        ):
-            invalid_settings = {**settings, key: value}
-            with self.subTest(key=key):
-                self.assertFalse(auth.google_oauth_configured(invalid_settings))
-        self.assertFalse(auth.google_oauth_configured(None))
-
-    def test_google_session_requires_verified_configured_owner(self):
-        def google_user(email, *, verified=True, logged_in=True):
-            claims = {'email': email, 'email_verified': verified}
-            return SimpleNamespace(is_logged_in=logged_in, get=claims.get)
-
-        self.assertTrue(
-            auth.is_authorized_google_user(
-                google_user('OWNER@example.test'),
-                'owner@example.test',
-            )
-        )
-        self.assertFalse(
-            auth.is_authorized_google_user(
-                google_user('other@example.test'),
-                'owner@example.test',
-            )
-        )
-        self.assertFalse(
-            auth.is_authorized_google_user(
-                google_user('owner@example.test', verified=False),
-                'owner@example.test',
-            )
-        )
-        self.assertFalse(
-            auth.is_authorized_google_user(
-                google_user('owner@example.test', logged_in=False),
-                'owner@example.test',
-            )
-        )
-        self.assertFalse(
-            auth.is_authorized_google_user(None, 'owner@example.test')
-        )
 
     def test_dns_failure_has_safe_diagnostic_and_actionable_message(self):
         api = Mock()

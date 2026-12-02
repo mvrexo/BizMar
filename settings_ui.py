@@ -180,10 +180,7 @@ def render_settings(sign_out, local_auth=False, alert_renderer=None, import_rend
             st.info(tr('Password and email changes are managed by your authentication provider. A verified current-password change flow is not connected in this UAT build.'))
         if st.button(tr('Sign Out'), key='settings_secure_logout', icon=':material/logout:'):
             sign_out()
-            if st.user.is_logged_in:
-                st.logout()
-            else:
-                st.rerun()
+            st.rerun()
         st.divider()
         st.caption(tr('The database represents one configured business owner. Exports omit authentication, profile and settings tables. No database reset or deletion is offered.'))
         if st.button(tr('Prepare business export'), key='settings_prepare_export'):

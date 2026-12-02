@@ -24,13 +24,8 @@ CENT = Decimal('.01')
 
 
 def current_owner():
-    """Reuse the existing auth providers, including writes from dialog reruns."""
-    import streamlit as st
+    """Require the verified Supabase owner, including writes from dialog reruns."""
     actor = profile_identity()
-    if st.session_state.get('local_owner_email'):
-        return actor
-    if st.user.is_logged_in and st.user.get('email_verified') is True and str(st.user.get('email','')).strip().lower() == actor:
-        return actor
     from auth import is_authorized_supabase_user
     if not is_authorized_supabase_user():
         raise PermissionError('Your session has expired. Sign in again before accessing Orders.')

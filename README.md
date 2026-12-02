@@ -20,6 +20,48 @@ understand business trends through interactive visualizations.
 - **User Interface** – Responsive interface with Light and Dark themes
   and English and Bahasa Melayu support.
 
+## Owner authentication
+
+BizMar uses Supabase email/password authentication only. The account must have
+a confirmed email matching `OWNER_EMAIL`. Google Sign-In, OAuth callbacks and
+Streamlit native authentication are not used. The SQLite authentication-mode
+environment variable does not enable an alternative login path.
+
+Configure these values in the deployment's secret manager (placeholders below
+are not credentials):
+
+```toml
+SUPABASE_URL = "https://<approved-project-ref>.supabase.co"
+SUPABASE_ANON_KEY = "<publishable-or-anon-key>"
+OWNER_EMAIL = "<verified-owner-email>"
+
+[BIZMAR_AUTH_DEPLOYMENT]
+mode = "production"
+approved_supabase_url = "https://<approved-project-ref>.supabase.co"
+```
+
+The approved URL must exactly identify the configured canonical HTTPS Supabase
+project. Missing or malformed configuration fails closed. Do not add privileged
+service-role keys or use browser-origin/environment flags to bypass validation.
+Enable email/password authentication and provision the verified owner in
+Supabase. Disable the Google provider if no other application uses it, and
+review/revoke obsolete Google sessions separately. Remove obsolete Streamlit
+`[auth]` settings; Google credentials and cookie secrets are unnecessary.
+
+Local/UAT uses `[BIZMAR_AUTH_DEPLOYMENT]` with only `mode = "local-uat"`, the
+existing dedicated-project endpoint policy and production denial list. Offline
+preflight also retains the isolated database checks, required development admin
+password strength check and explicit owner endpoint approval. Its approval file
+contains `environment = "dedicated-uat"`,
+`owner_attests_no_production_data_access = true`, and `approved_supabase_url`;
+Google client/cookie approval fields are no longer accepted. Do not commit secrets.
+
+Tokens persist in Streamlit Session State and refresh through Supabase. A new
+browser connection or process restart can require login again; this does not
+provide a persistent browser login cookie. Logout clears the local session even
+if Supabase revocation is temporarily unavailable. Live production credentials
+and provider configuration must be verified separately from offline tests.
+
 ## Technology Stack
 
 | Category | Technologies |

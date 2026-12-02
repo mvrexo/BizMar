@@ -14,18 +14,19 @@ def sign_in(email, password):
     st.session_state.login_probe = (email, password)
     return False, "Email or password is incorrect."
 
-render_login(sign_in, google_enabled=True)
+render_login(sign_in)
 '''
 
 
 class LoginUiTests(unittest.TestCase):
     def test_app_starts_with_supabase_secrets_but_without_google_oauth(self):
         secrets = {
-            'SUPABASE_URL': 'https://synthetic-project.supabase.co',
+            'SUPABASE_URL': 'https://' + 't' * 20 + '.supabase.co',
             'SUPABASE_ANON_KEY': 'synthetic-anon-key',
             'OWNER_EMAIL': 'owner@example.test',
+            'BIZMAR_AUTH_DEPLOYMENT': {'mode': 'production', 'approved_supabase_url': 'https://' + 't' * 20 + '.supabase.co'},
         }
-        with patch('streamlit.secrets', secrets):
+        with patch('streamlit.secrets', secrets), patch('sqlite_db.configured', return_value=True):
             app = AppTest.from_file(str(ROOT / 'app.py')).run(timeout=60)
 
         self.assertFalse(app.exception, [str(error.value) for error in app.exception])
@@ -37,16 +38,11 @@ class LoginUiTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(app.text_input(key='login_email').value, '')
         self.assertEqual(app.text_input(key='login_password').value, '')
-        self.assertIn('Continue with Google', [button.label for button in app.button])
+        self.assertNotIn('Continue with Google', [button.label for button in app.button])
         self.assertNotIn('Forgot your password?', [item.value for item in app.markdown])
         self.assertNotIn('Resend confirmation email', [item.value for item in app.markdown])
         self.assertIn('Log In →', [button.label for button in app.button])
         self.assertTrue(any('data:image/svg+xml;base64,' in item.value for item in app.markdown))
-
-        with patch('streamlit.login') as login:
-            next(button for button in app.button if button.key == 'bizmar_google_login').click().run()
-        self.assertFalse(app.exception)
-        login.assert_called_once_with()
 
         app.text_input(key='login_email').set_value('owner@example.test')
         app.text_input(key='login_password').set_value('synthetic-password')
@@ -59,14 +55,18 @@ class LoginUiTests(unittest.TestCase):
         )
         self.assertEqual(app.error[-1].value, 'Email or password is incorrect.')
 
-    def test_google_button_is_hidden_when_oauth_is_not_configured(self):
-        source = LOGIN_SOURCE.replace(
-            'google_enabled=True',
-            'google_enabled=False',
-        )
-        app = AppTest.from_string(source).run()
-        self.assertFalse(app.exception)
-        self.assertNotIn('Continue with Google', [button.label for button in app.button])
+    def test_unauthenticated_app_stops_before_protected_navigation(self):
+        source = (ROOT / 'app.py').read_text(encoding='utf-8')
+        import ast
+        tree = ast.parse(source)
+        gate = next(node for node in tree.body if isinstance(node, ast.If)
+                    and isinstance(node.test, ast.UnaryOp)
+                    and isinstance(node.test.operand, ast.Name)
+                    and node.test.operand.id == 'authorized')
+        self.assertTrue(any(isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+                            and isinstance(node.value.func, ast.Attribute)
+                            and node.value.func.attr == 'stop' for node in gate.body))
+        self.assertLess(gate.lineno, source[:source.index('render_primary_navigation()')].count('\n') + 1)
 
 
 if __name__ == '__main__':
