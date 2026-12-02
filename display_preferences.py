@@ -47,7 +47,7 @@ MALAY = {
     'View all orders': 'Lihat semua pesanan', 'View customers': 'Lihat pelanggan',
     'Quick Order Entry': 'Pesanan Pantas', 'All Orders': 'Semua Pesanan', 'Customers': 'Pelanggan',
     'Deadline Calendar': 'Kalendar Tarikh Akhir', 'Production Tracking': 'Penjejakan Pengeluaran',
-    'Payments': 'Bayaran', 'Product catalogue': 'Katalog produk', 'Sales Analytics': 'Analitik Jualan',
+    'Payments': 'Bayaran', 'Product Catalogue': 'Katalog produk', 'Sales Analytics': 'Analitik Jualan',
     'Profitability Analysis': 'Analisis Keuntungan', 'Customer Insights': 'Wawasan Pelanggan',
     'Long-Term Trends': 'Trend Jangka Panjang', 'Reports': 'Laporan', 'Business overview': 'Gambaran perniagaan',
     'Good Morning': 'Selamat Pagi', 'Good Afternoon': 'Selamat Petang', 'Good Evening': 'Selamat Malam',
