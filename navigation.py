@@ -7,7 +7,7 @@ PRIMARY_SECTIONS = {
     'Orders': [('All Orders', 'Order Management'),
                ('Customers', 'Customers'), ('Deadline Calendar', 'Deadline Calendar'),
                ('Production Tracking', 'Production Board'), ('Payments', 'Payments'), ('Messages', 'Messages')],
-    'Products': [('Product catalogue', 'Products')],
+    'Products': [('Product Catalogue', 'Products')],
     'Analytics': [('Sales Analytics', 'Sales Analytics'), ('Profitability Analysis', 'Profitability Analysis'),
                   ('Customer Insights', 'Customer Insights'), ('Long-Term Trends', 'Long-Term Trends'), ('Reports', 'Reports')],
     'Settings': [('Settings', 'Settings'), ('Data Import', 'Data Import')],

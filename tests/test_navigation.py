@@ -23,6 +23,7 @@ class NavigationStateTests(unittest.TestCase):
                          ['All Orders','Customers','Deadline Calendar','Production Tracking','Payments','Messages'])
         self.assertEqual([label for label,_ in PRIMARY_SECTIONS['Analytics']],
                          ['Sales Analytics','Profitability Analysis','Customer Insights','Long-Term Trends','Reports'])
+        self.assertEqual(PRIMARY_SECTIONS['Products'], [('Product Catalogue', 'Products')])
         self.assertEqual(PRIMARY_SECTIONS['Settings'], [('Settings', 'Settings'), ('Data Import', 'Data Import')])
         self.assertIsNone(primary_for('Edit Profile'))
 
