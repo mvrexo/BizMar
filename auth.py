@@ -1,7 +1,9 @@
+"""Supabase email/password authentication for the verified configured owner."""
 import logging
 import re
 import socket
 from collections.abc import Mapping
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 import streamlit as st
@@ -12,38 +14,24 @@ from uat_hardening import UATBlocked
 
 logger = logging.getLogger(__name__)
 
-GOOGLE_OIDC_REDIRECT_URI = "http://localhost:8501/oauth2callback"
-GOOGLE_OIDC_METADATA_URL = "https://accounts.google.com/.well-known/openid-configuration"
 
-
-def google_oauth_configured(settings):
-    if not isinstance(settings, Mapping):
-        return False
-    required = ("cookie_secret", "client_id", "client_secret")
-    if not all(
-        isinstance(settings.get(key), str) and settings[key].strip()
-        for key in required
-    ):
-        return False
-    return (
-        len(settings["cookie_secret"]) >= 32
-        and re.fullmatch(
-            r"[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com",
-            settings["client_id"],
-        ) is not None
-        and settings.get("redirect_uri") == GOOGLE_OIDC_REDIRECT_URI
-        and settings.get("server_metadata_url") == GOOGLE_OIDC_METADATA_URL
-    )
-
-
-def is_authorized_google_user(user, configured_owner_email):
-    if user is None or not user.is_logged_in:
-        return False
-    email = str(user.get("email", "")).strip().lower()
-    return (
-        user.get("email_verified") is True
-        and email == configured_owner_email.strip().lower()
-    )
+def _validated_supabase_url(url):
+    if not isinstance(url, str):
+        raise ValueError("Invalid Supabase endpoint.")
+    try:
+        parts = urlsplit(url)
+        if (
+            parts.scheme != "https"
+            or parts.hostname is None
+            or re.fullmatch(r"[a-z0-9]{20}\.supabase\.co", parts.hostname) is None
+            or parts.netloc != parts.hostname
+            or parts.path not in ("", "/")
+            or parts.query or parts.fragment
+        ):
+            raise ValueError()
+    except ValueError:
+        raise ValueError("Invalid Supabase endpoint.") from None
+    return urlunsplit(("https", parts.netloc, "", "", ""))
 
 
 def _transport_failure_details(error):
@@ -77,9 +65,13 @@ def _log_transport_failure(operation, error):
 def get_auth_client():
     from uat_hardening import check_endpoint
 
-    check_endpoint(st.secrets["SUPABASE_URL"])
+    url = _validated_supabase_url(st.secrets["SUPABASE_URL"])
+    deployment = st.secrets.get("BIZMAR_AUTH_DEPLOYMENT")
+    if not isinstance(deployment, Mapping):
+        raise UATBlocked("Explicit server-side authentication deployment configuration is required.")
+    check_endpoint(url, deployment_config=deployment)
     return create_client(
-        st.secrets["SUPABASE_URL"],
+        url,
         st.secrets["SUPABASE_ANON_KEY"],
     )
 
@@ -91,10 +83,12 @@ def owner_email():
 def _clear_session():
     st.session_state.pop("supabase_access_token", None)
     st.session_state.pop("supabase_refresh_token", None)
+    st.session_state.pop("local_owner_email", None)
     st.session_state.authenticated = False
 
 
 def _save_session(session):
+    st.session_state.pop("local_owner_email", None)
     st.session_state.supabase_access_token = session.access_token
     st.session_state.supabase_refresh_token = session.refresh_token
 
@@ -113,8 +107,8 @@ def is_authorized_supabase_user():
 
     try:
         client = get_auth_client()
-    except UATBlocked:
-        logger.warning("Supabase session verification blocked by the deployment endpoint policy.")
+    except (UATBlocked, KeyError, ValueError):
+        logger.warning("Supabase session verification unavailable due to configuration.")
         _clear_session()
         return False
     try:
@@ -147,6 +141,7 @@ def is_authorized_supabase_user():
     if not _verified_owner(response.user):
         _clear_session()
         return False
+    st.session_state.pop("local_owner_email", None)
     return True
 
 
@@ -177,7 +172,7 @@ def _login_error(error):
         return "Authentication service is temporarily unavailable. Please try again."
     if isinstance(error, UATBlocked):
         logger.warning("Supabase sign-in blocked by the deployment endpoint policy.")
-        return "Authentication is not enabled for this deployment. Contact the administrator."
+        return "Supabase authentication was blocked by the deployment endpoint policy. Contact the administrator."
     if isinstance(error, (KeyError, ValueError)):
         logger.error("Supabase sign-in configuration is incomplete (%s).", type(error).__name__)
         return "Authentication is not configured correctly. Contact the administrator."

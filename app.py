@@ -12,7 +12,6 @@ LOGO_PATH = Path(__file__).parent / "assets" / "bizmar_logo.png"
 import hmac
 import os
 
-LOCAL_AUTH = os.environ.get("BIZMAR_AUTH_MODE", "supabase") == "sqlite"
 from datetime import date, timedelta
 from receipt_storage import upload_payment_receipt, signed_receipt_url
 from datetime import datetime
@@ -49,7 +48,7 @@ apply_theme()
 # 1. CHECK CONFIGURATION
 # ==========================================
 
-supabase_ready = LOCAL_AUTH or all(
+supabase_ready = all(
     isinstance(st.secrets.get(key), str) and st.secrets.get(key).strip()
     for key in ('SUPABASE_URL', 'SUPABASE_ANON_KEY', 'OWNER_EMAIL')
 )
@@ -69,43 +68,13 @@ from auth import (
     sign_in_with_email,
     is_authorized_supabase_user,
     sign_out_email,
-    google_oauth_configured,
-    is_authorized_google_user,
 )
 
 # =====================================
 # BIZMAR - AUTHENTICATION
 # =====================================
 
-google_login_enabled = (
-    not LOCAL_AUTH
-    and google_oauth_configured(st.secrets.get("auth", {}))
-)
-google_logged_in = False
-google_authorized = False
-if google_login_enabled:
-    google_user = st.user
-    google_logged_in = google_user.is_logged_in
-    google_authorized = is_authorized_google_user(
-        google_user, st.secrets["OWNER_EMAIL"]
-    )
-
-supabase_authorized = False if LOCAL_AUTH else is_authorized_supabase_user()
-
-if LOCAL_AUTH:
-    from local_auth import verify
-
-    def sign_in_with_email(email, password):
-        if verify(email, password):
-            st.session_state.local_owner_email = email
-            return True, "Login successful."
-        return False, "Invalid email or password."
-
-    def sign_out_email():
-        st.session_state.pop("local_owner_email", None)
-        st.session_state.authenticated = False
-
-authorized = bool(st.session_state.get("local_owner_email")) if LOCAL_AUTH else (google_authorized or supabase_authorized)
+authorized = is_authorized_supabase_user()
 
 
 # =====================================
@@ -120,11 +89,7 @@ if not authorized:
     login_ui_module = importlib.reload(login_ui_module)
     render_login = login_ui_module.render_login
 
-    render_login(
-        sign_in_with_email,
-        google_enabled=google_login_enabled,
-        google_unauthorized=google_logged_in and not google_authorized,
-    )
+    render_login(sign_in_with_email)
     st.stop()
 
 
@@ -138,11 +103,6 @@ from display_preferences import tr, format_date, date_pattern, date_input_format
 st.session_state.bizmar_preferences = load_owner_settings()
 if owner_preferences()["theme"] == "Dark":
     st.markdown(tr("<style>" + (Path(__file__).parent / "styles/dark.css").read_text(encoding="utf-8") + "</style>"), unsafe_allow_html=True)
-
-
-# The authorization check above accepts either verified Google owner or
-# verified Supabase owner. Do not check st.user again here: email/password
-# sign-in does not populate Streamlit's Google identity.
 
 
 # =====================================
@@ -223,10 +183,7 @@ if st.sidebar.button(
 
     sign_out_email()
 
-    if google_logged_in:
-        st.logout()
-    else:
-        st.rerun()
+    st.rerun()
 
 
 
@@ -665,11 +622,7 @@ PAGE_SUBTITLES = {}
 
 shell_now = datetime.now(ZoneInfo('Asia/Kuala_Lumpur'))
 header_greeting = 'Good Morning' if shell_now.hour < 12 else 'Good Afternoon' if shell_now.hour < 17 else 'Good Evening'
-header_name = (st.user.get('given_name') or st.user.get('name')) if google_authorized else None
-if not header_name:
-    header_name = profile_label if profile_label != 'UAT Owner' else (
-        st.session_state.get('local_owner_email', '').split('@')[0] or 'Owner'
-    )
+header_name = profile_label
 if page != 'Overview':
     if st.button(tr('← Back'), key='nour_page_back'):
         go_back(st.session_state)
@@ -1030,7 +983,7 @@ elif page == 'Settings':
     from settings_ui import render_settings
     from data_import import render_data_import, render_import_cleanup
     with st.container(key='bizmar_settings'):
-        render_settings(sign_out_email, local_auth=LOCAL_AUTH, alert_renderer=render_alert_settings,
+        render_settings(sign_out_email, local_auth=False, alert_renderer=render_alert_settings,
                         import_renderer=lambda: (render_data_import(), render_import_cleanup()))
 
 elif page == 'Account Settings':

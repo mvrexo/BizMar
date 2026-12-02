@@ -78,12 +78,10 @@ class UATStaticTests(unittest.TestCase):
   for path in ROOT.glob('*.py'):compile(path.read_text(encoding='utf-8-sig'),str(path),'exec')
  def test_authentication_gates_still_present(self):
   text=(ROOT/'app.py').read_text(encoding='utf-8-sig')
-  self.assertIn('authorized = bool(st.session_state.get("local_owner_email"))',text)
-  self.assertIn('else (google_authorized or supabase_authorized)',text)
-  self.assertIn('supabase_authorized = False if LOCAL_AUTH else is_authorized_supabase_user()',text)
+  self.assertIn('authorized = is_authorized_supabase_user()',text)
   self.assertLess(text.index('if not authorized:'),text.index('render_primary_navigation()'))
-  self.assertIn('is_authorized_google_user(st.user, st.secrets["OWNER_EMAIL"])',text)
-  self.assertIn('is_authorized_supabase_user()',text)
+  for legacy in ('st.user', 'st.login(', 'st.logout(', 'google_authorized', 'BIZMAR_AUTH_MODE'):
+   self.assertNotIn(legacy,text)
   self.assertNotIn("st.secrets.get('ADMIN_PASSWORD')",text)
 
 if __name__=='__main__':unittest.main()

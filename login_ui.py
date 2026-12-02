@@ -8,7 +8,7 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent
 
 
-def render_login(sign_in, google_enabled=False, google_unauthorized=False):
+def render_login(sign_in):
     st.markdown(
         tr('<style>' + (ROOT / 'styles/login.css').read_text(encoding='utf-8-sig') + '</style>'),
         unsafe_allow_html=True,
@@ -34,12 +34,6 @@ def render_login(sign_in, google_enabled=False, google_unauthorized=False):
                 '<p class="bizmar-card-description">Enter your email and your password to access your dashboard.</p>'),
                 unsafe_allow_html=True,
             )
-            if google_unauthorized:
-                st.error(tr('This Google account is not authorized.'))
-                if st.button(tr('Sign out of Google')):
-                    st.logout()
-                return
-
             with st.form('email_login_form'):
                 email = st.text_input(
                     tr('Email address'),
@@ -72,27 +66,3 @@ def render_login(sign_in, google_enabled=False, google_unauthorized=False):
                         st.rerun()
                     else:
                         st.error(tr(message))
-
-            if google_enabled:
-                google_icon = base64.b64encode(
-                    (ROOT / 'assets/icons/google.svg').read_bytes()
-                ).decode('ascii')
-                st.markdown(
-                    tr(
-                        '<style>.st-key-bizmar_google_login button p { display: flex; align-items: center; justify-content: center; gap: 10px; }'
-                        '.st-key-bizmar_google_login button p::before { content: ""; display: inline-block; width: 20px; height: 20px; flex-shrink: 0;'
-                        f'background: url("data:image/svg+xml;base64,{google_icon}") center / contain no-repeat; }}'
-                        '</style>'
-                    ),
-                    unsafe_allow_html=True,
-                )
-                st.markdown(
-                    tr('<div class="bizmar-divider">or</div>'),
-                    unsafe_allow_html=True,
-                )
-                if st.button(
-                    tr('Continue with Google'),
-                    key='bizmar_google_login',
-                    use_container_width=True,
-                ):
-                    st.login()
