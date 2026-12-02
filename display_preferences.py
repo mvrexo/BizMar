@@ -52,7 +52,22 @@ MALAY = {
     'Long-Term Trends': 'Trend Jangka Panjang', 'Reports': 'Laporan', 'Business overview': 'Gambaran perniagaan',
     'Good Morning': 'Selamat Pagi', 'Good Afternoon': 'Selamat Petang', 'Good Evening': 'Selamat Malam',
     'Prepare business export': 'Sediakan eksport perniagaan', 'Download CSV backup (ZIP)': 'Muat turun sandaran CSV (ZIP)',
-    'Download Excel': 'Muat turun Excel', 'Existing data import tools': 'Alat import data sedia ada',
+    'Download Excel': 'Muat turun Excel', 'Download Excel backup': 'Muat turun sandaran Excel',
+    'Restore BizMar Excel backup': 'Pulihkan sandaran Excel BizMar',
+    'Restore backup': 'Pulihkan sandaran',
+    'BizMar Excel backup (.xlsx, up to 25 MB)': 'Sandaran Excel BizMar (.xlsx, sehingga 25 MB)',
+    'Table': 'Jadual', 'Records': 'Rekod',
+    'Upload a BizMar Excel backup to validate and preview it. Restore is available only when business tables and related records are empty; existing records are never overwritten or merged.':
+        'Muat naik sandaran Excel BizMar untuk pengesahan dan pratonton. Pemulihan hanya tersedia apabila jadual perniagaan dan rekod berkaitan kosong; rekod sedia ada tidak akan ditulis ganti atau digabungkan.',
+    'Excel backup includes business-table data and image/receipt references, but not image files, receipt files, profile photos or settings.':
+        'Sandaran Excel merangkumi data jadual perniagaan serta rujukan imej/resit, tetapi tidak merangkumi fail imej, fail resit, foto profil atau tetapan.',
+    'Excel export unavailable: openpyxl is not installed.': 'Eksport Excel tidak tersedia: openpyxl belum dipasang.',
+    'Excel restore requires openpyxl. Install the project requirements to enable it.':
+        'Pemulihan Excel memerlukan openpyxl. Pasang keperluan projek untuk mengaktifkannya.',
+    'Restore is disabled because business tables or related records are not empty. No data will be overwritten.':
+        'Pemulihan dinyahaktifkan kerana jadual perniagaan atau rekod berkaitan tidak kosong. Tiada data akan ditulis ganti.',
+    'Business records restored successfully.': 'Rekod perniagaan berjaya dipulihkan.',
+    'Existing data import tools': 'Alat import data sedia ada',
     'Display name': 'Nama paparan', 'Phone': 'Telefon', 'Save Profile': 'Simpan Profil',
     'Remove profile photo': 'Buang foto profil', 'Production alert thresholds': 'Ambang amaran pengeluaran',
     'Manage your account, business information, and application preferences.': 'Urus akaun, maklumat perniagaan dan keutamaan aplikasi anda.',
