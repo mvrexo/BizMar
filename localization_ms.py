@@ -359,6 +359,9 @@ Product Profitability Ranking	Kedudukan Keuntungan Produk
 Revenue (RM)	Hasil jualan (RM)
 Gross profit (RM)	Untung kasar (RM)
 Recorded cost (RM)	Kos direkodkan (RM)
+Gross Profit (RM)	Untung kasar (RM)
+Recorded Cost (RM)	Kos direkodkan (RM)
+Gross Margin (%)	Margin Untung Kasar (%)
 Unit price (RM)	Harga seunit (RM)
 Production stages	Peringkat pengeluaran
 Move an order to its next production stage using Order Management.	Alihkan pesanan ke peringkat pengeluaran seterusnya melalui Pengurusan Pesanan.

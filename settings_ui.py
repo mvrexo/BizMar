@@ -2,10 +2,12 @@ from display_preferences import option_labels
 """Six-section settings view using the existing authenticated owner workspace."""
 from io import BytesIO
 import importlib.util
+import sqlite3
 import zipfile
 import pandas as pd
 import streamlit as st
 import sqlite_db
+import business_backup
 from owner_profile import _email, get_profile, save_profile, avatar_url
 from settings_store import load, save, business_logo, validate_phone
 from display_preferences import tr
@@ -41,13 +43,17 @@ def _appearance_changed():
 
 def export_tables():
     """This schema is one owner workspace, not tenant-scoped business records."""
-    email = _email()
-    configured_owner = str(st.secrets.get('OWNER_EMAIL', '')).strip().lower()
-    if not configured_owner or email != configured_owner:
-        raise PermissionError('Exports require the configured workspace owner. Business records are shared within this single-owner database.')
+    _require_configured_owner()
     # Explicit allowlist excludes profiles, credentials, settings, tokens and secrets.
     return {table: pd.DataFrame(sqlite_db.all_rows(table)) for table in
             ('products', 'customers', 'orders', 'order_items', 'payments')}
+
+
+def _require_configured_owner():
+    email = _email()
+    configured_owner = str(st.secrets.get('OWNER_EMAIL', '')).strip().lower()
+    if not configured_owner or email != configured_owner:
+        raise PermissionError('Business data tools require the configured workspace owner.')
 
 
 def csv_archive(tables):
@@ -187,17 +193,47 @@ def render_settings(sign_out, local_auth=False, alert_renderer=None, import_rend
             try:
                 tables = export_tables()
                 st.download_button(tr('Download CSV backup (ZIP)'), csv_archive(tables), 'bizmar_business_backup.zip', 'application/zip')
-                st.caption(tr('This is a logical business-record backup, not a raw database or automatic restore file.'))
-                if importlib.util.find_spec('xlsxwriter'):
-                    output = BytesIO()
-                    with pd.ExcelWriter(output, engine='xlsxwriter', engine_kwargs={'options': {'strings_to_formulas': False, 'strings_to_urls': False}}) as writer:
-                        for name, frame in tables.items():
-                            frame.to_excel(writer, sheet_name=name, index=False)
-                    st.download_button(tr('Download Excel'), output.getvalue(), 'bizmar_business.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+                if importlib.util.find_spec('openpyxl'):
+                    workbook = business_backup.create_excel_backup(tables)
+                    st.download_button(tr('Download Excel backup'), workbook, 'bizmar_business.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+                    st.caption(tr('Excel backup includes business-table data and image/receipt references, but not image files, receipt files, profile photos or settings.'))
                 else:
-                    st.caption(tr('Excel export unavailable: optional xlsxwriter dependency is not installed.'))
+                    st.caption(tr('Excel export unavailable: openpyxl is not installed.'))
             except (PermissionError, OSError, ValueError) as error:
                 st.error(tr(str(error)))
+        with st.expander(tr('Restore BizMar Excel backup')):
+            st.caption(tr('Upload a BizMar Excel backup to validate and preview it. Restore is available only when business tables and related records are empty; existing records are never overwritten or merged.'))
+            if importlib.util.find_spec('openpyxl'):
+                backup_file = st.file_uploader(
+                    tr('BizMar Excel backup (.xlsx, up to 25 MB)'),
+                    type=['xlsx'],
+                    key='settings_business_backup',
+                )
+                if backup_file is not None:
+                    try:
+                        _require_configured_owner()
+                        contents = backup_file.getvalue()
+                        parsed = business_backup.parse_excel_backup(contents)
+                        counts = {table: len(parsed[table]) for table in business_backup.TABLES}
+                        st.dataframe(
+                            pd.DataFrame([{'Table': table, 'Records': count} for table, count in counts.items()]),
+                            hide_index=True,
+                            use_container_width=True,
+                        )
+                        populated = business_backup.nonempty_business_tables()
+                        if populated:
+                            st.error(tr('Restore is disabled because business tables or related records are not empty. No data will be overwritten.'))
+                        elif st.button(tr('Restore backup'), key='settings_restore_backup', type='primary'):
+                            try:
+                                business_backup.restore_excel_backup(contents)
+                                st.success(tr('Business records restored successfully.'))
+                                st.rerun()
+                            except (PermissionError, ValueError, OSError, sqlite3.Error) as error:
+                                st.error(tr(str(error)))
+                    except (PermissionError, ValueError, OSError, sqlite3.Error) as error:
+                        st.error(tr(str(error)))
+            else:
+                st.info(tr('Excel restore requires openpyxl. Install the project requirements to enable it.'))
         if import_renderer:
             with st.expander(tr('Existing data import tools')):
                 if importlib.util.find_spec('openpyxl'):

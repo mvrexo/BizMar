@@ -21,6 +21,16 @@ class PageLocalizationTests(unittest.TestCase):
             self.assertEqual(display.tr('ORD012'),'ORD012')
             self.assertEqual(display.tr('<span data-status="Pending">Pending</span>'),'<span data-status="Pending">Belum Diproses</span>')
 
+    def test_financial_table_column_labels_translate(self):
+        expected = {
+            'Gross Profit (RM)': 'Untung kasar (RM)',
+            'Recorded Cost (RM)': 'Kos direkodkan (RM)',
+            'Gross Margin (%)': 'Margin Untung Kasar (%)',
+        }
+        with patch.object(display, 'runtime', return_value={'language': 'Bahasa Melayu'}):
+            for label, translated in expected.items():
+                self.assertEqual(display.tr(label), translated)
+
     def test_google_forms_labels_and_dynamic_messages_translate_without_changing_source_values(self):
         from google_forms_importer import FIELD_LABELS
         with patch.object(display,'runtime',return_value={'language':'Bahasa Melayu'}):
