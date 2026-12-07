@@ -179,7 +179,7 @@ class SourceSafetyTests(unittest.TestCase):
         calls=[node for node in ast.walk(self.tree) if isinstance(node,ast.Call)
                and isinstance(node.func,ast.Name) and node.func.id=='overview_stat']
         self.assertEqual([node.args[1].value for node in calls],
-                         ['Total Orders','Total Revenue','Total Profits','Outstanding Balance'])
+                         ['Total Orders','Total Sales','Total Profits','Outstanding Balance'])
         first=ast.get_source_segment(self.source,calls[0])
         self.assertIn('total_orders',first)
         fourth=ast.get_source_segment(self.source,calls[3])

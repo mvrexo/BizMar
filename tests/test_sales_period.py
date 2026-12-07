@@ -139,6 +139,17 @@ class PeriodTests(unittest.TestCase):
         self.assertEqual(app.session_state['result'][1], 'Month')
         self.assertFalse(app.exception)
 
+    def test_period_caption_can_be_hidden_without_changing_filter(self):
+        source = UI.replace(
+            "result = sales_date_filter(orders, 'test', return_period=True)",
+            "result = sales_date_filter(orders, 'test', return_period=True, show_period_caption=False)",
+        )
+        app = AppTest.from_string(source).run()
+        self.assertFalse(any('Asia/Kuala_Lumpur' in item.value for item in app.caption))
+        app.button(key='test_today').click().run()
+        self.assertEqual(app.session_state['result'][1], 'Today')
+        self.assertFalse(app.exception)
+
 
 
 if __name__ == '__main__':

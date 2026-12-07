@@ -136,7 +136,7 @@ def render_customers(records,*,store,on_saved,normalize_phone):
                 with st.container(key=f'bizmar_customer_row_{row["id"]}'):
                     name,phone,state,action=st.columns([3,2,2,1.8],vertical_alignment='center')
                     name.write(row['customer_name']);phone.write(row['phone_number'])
-                    state.write(row['state'])
+                    state.write(state_label(row.get('state')))
                     edit,remove=action.columns(2)
                     if edit.button('',icon=':material/edit:',help=tr('Edit Customer'),key=f'directory_edit_{row["id"]}',width='stretch'):
                         st.session_state['directory_edit']=row['id'];st.rerun()

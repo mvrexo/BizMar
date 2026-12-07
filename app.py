@@ -155,11 +155,6 @@ page = st.session_state['nour_current_page']
 # DATABASE STATUS
 # =====================================
 
-st.sidebar.markdown(
-    tr('<div class="nour-workspace-label">BizMar</div>'),
-    unsafe_allow_html=True,
-)
-
 st.sidebar.divider()
 
 # =====================================
@@ -196,17 +191,20 @@ def refresh():
     st.rerun()
 
 @overload
-def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: Literal[True]) -> tuple[pd.DataFrame, str, date, date]: ...
+def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: Literal[True], show_period_caption: bool = True) -> tuple[pd.DataFrame, str, date, date]: ...
 
 @overload
-def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: Literal[False] = False) -> tuple[pd.DataFrame, str]: ...
+def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: Literal[False] = False, show_period_caption: bool = True) -> tuple[pd.DataFrame, str]: ...
 
 @overload
-def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: bool) -> tuple[pd.DataFrame, str, date, date] | tuple[pd.DataFrame, str]: ...
+def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: bool, show_period_caption: bool = True) -> tuple[pd.DataFrame, str, date, date] | tuple[pd.DataFrame, str]: ...
 
-def sales_date_filter(frame, key, *, return_period=False):
+def sales_date_filter(frame, key, *, return_period=False, show_period_caption=True):
     from sales_period import sales_date_filter as render_period_filter
-    return render_period_filter(frame, key, return_period=return_period)
+    return render_period_filter(
+        frame, key, return_period=return_period,
+        show_period_caption=show_period_caption,
+    )
 
 
 def render_deadline_calendar(order_frame):
@@ -688,7 +686,7 @@ if page == 'Overview':
         import html
         with st.container(key='nour_overview_filters'):
             period_orders, overview_mode, overview_start, overview_end = sales_date_filter(
-                orders, 'overview_sales', return_period=True,
+                orders, 'overview_sales', return_period=True, show_period_caption=False,
             )
         valid = period_orders[period_orders['status'] != 'Cancelled'].copy()
         total_orders = len(valid)
@@ -710,32 +708,41 @@ if page == 'Overview':
             icon_data = base64.b64encode(icon_path.read_bytes()).decode('ascii')
             icon = f'<img src="data:image/svg+xml;base64,{icon_data}" width="24" height="24" alt="" />'
             trend_key = {'lavender':'orders','pink':'revenue','mint':'profit','peach':'balance'}[tone]
-            trend = sparkline_html(kpi_trends[trend_key], tone, title, unavailable=trend_key == 'balance' or (trend_key == 'profit' and not valid.empty and overview_start != overview_end))
+            trend_values = kpi_trends[trend_key]
+            trend_unavailable = (
+                trend_key == 'balance'
+                or (trend_key == 'profit' and not valid.empty and overview_start != overview_end)
+                or trend_values is None
+                or len(trend_values) < 2
+            )
+            trend = sparkline_html(trend_values, tone, title, unavailable=trend_unavailable)
             with container:
                 st.markdown(tr(f'<div class="nour-stat nour-stat-{tone}"><div class="nour-stat-top"><div class="nour-stat-label">{html.escape(tr(title))}</div><span class="nour-stat-icon" aria-hidden="true">{icon}</span></div><div class="nour-stat-value">{html.escape(str(value))}</div><div class="nour-stat-foot">{html.escape(foot)}</div>{trend}</div>'), unsafe_allow_html=True)
         overview_stat(c1,'Total Orders',f'{total_orders:,}',f'{completed_pct:.0f}% completed','lavender')
-        overview_stat(c2,'Total Revenue',money(revenue),f'{paid_pct:.0f}% collected','pink')
-        overview_stat(c3,'Total Profits',money(gross_profit),'Before overheads','mint')
-        overview_stat(c4,'Outstanding Balance',money(valid['balance'].sum()),'Selected orders; after recorded payments','peach')
+        overview_stat(c2,'Total Sales',money(revenue),f'{paid_pct:.0f}% collected','pink')
+        overview_stat(c3,'Total Profits',money(gross_profit),'After ingredient costs','mint')
+        overview_stat(c4,'Outstanding Balance',money(valid['balance'].sum()),'Unpaid deposits & balances','peach')
 
+        product_names = {int(product['id']): product['name'] for product in d['products']}
+        item_display = items.copy()
+        if not item_display.empty:
+            item_display['Product'] = item_display['product_id'].map(product_names)
+            if 'product_name' in item_display:
+                item_display['Product'] = item_display['Product'].fillna(item_display['product_name'])
+            item_display['Product'] = item_display['Product'].fillna('Unknown')
+        product_names_by_order = {}
+        if not item_display.empty:
+            product_names_by_order = item_display.groupby('order_id')['Product'].agg(
+                lambda values: ', '.join(dict.fromkeys(str(value) for value in values if str(value).strip()))
+            ).to_dict()
         sold = items[items['order_id'].isin(valid['id'])].copy()
         if not sold.empty:
-            product_names = {int(product['id']): product['name'] for product in d['products']}
-            sold['Product'] = sold['product_id'].map(product_names)
-            if 'product_name' in sold:
-                sold['Product'] = sold['Product'].fillna(sold['product_name'])
-            sold['Product'] = sold['Product'].fillna('Unknown')
+            sold['Product'] = item_display.loc[sold.index, 'Product']
             product_ranking = sold.groupby('Product', as_index=False)['quantity'].sum().sort_values(
                 ['quantity', 'Product'], ascending=[False, True],
             )
         else:
             product_ranking = pd.DataFrame(columns=['Product', 'quantity'])
-        from malaysian_states import destination
-        state_sales = valid.copy()
-        state_sales['State'] = [destination(order) for order in state_sales.to_dict('records')]
-        state_ranking = state_sales.groupby('State', as_index=False)['revenue'].sum().sort_values(
-            ['revenue', 'State'], ascending=[False, True],
-        )
         with st.container(border=True, key='nour_overview_insights'):
             st.markdown(tr('#### Key Insights'))
             insight_product, insight_state, insight_average, insight_completion = st.columns(4)
@@ -745,21 +752,25 @@ if page == 'Overview':
             else:
                 top_product = product_ranking.iloc[0]
                 insight_product.metric(tr('Top-Selling Product'), str(top_product['Product']))
-                insight_product.caption(tr(f"{int(top_product['quantity']):,} {tr('units sold')}"))
-            if state_ranking.empty:
-                insight_state.metric(tr('Top Sales State'), '—')
-                insight_state.caption(tr('No sales yet'))
-            else:
-                top_state = state_ranking.iloc[0]
-                insight_state.metric(tr('Top Sales State'), str(top_state['State']))
-                insight_state.caption(tr(money(top_state['revenue'])))
+                quantity = int(top_product['quantity'])
+                unit_label = 'unit sold' if quantity == 1 else 'units sold'
+                insight_product.caption(tr(f'{quantity:,} {tr(unit_label)}'))
+            methods = valid.get('fulfilment_method', pd.Series('', index=valid.index)).fillna('')
+            pickup_count = int(methods.eq('Pickup').sum())
+            delivery_count = int(methods.eq('Delivery').sum())
+            insight_state.metric(
+                tr('Fulfillment Split'),
+                f'{tr("Self-Pickup")} {pickup_count} · {tr("Delivery / Postage")} {delivery_count}'
+                if total_orders else '—',
+            )
+            insight_state.caption(tr('Selected orders') if total_orders else tr('No orders yet'))
             insight_average.metric(
-                tr('Average Order Value'),
+                tr('Avg. Customer Spend'),
                 money(revenue / total_orders) if total_orders else '—',
             )
             insight_average.caption(tr('per order in selected period'))
             insight_completion.metric(
-                tr('Completion Rate'),
+                tr('Orders Ready / Delivered'),
                 f'{completed_pct:.0f}%' if total_orders else '—',
             )
             insight_completion.caption(
@@ -788,17 +799,43 @@ if page == 'Overview':
                 st.markdown(tr('#### Upcoming Orders'))
                 active = period_orders[~period_orders['status'].isin(['Completed','Cancelled'])].copy()
                 active['due_parsed'] = pd.to_datetime(active['due_date'], errors='coerce')
-                active = active.sort_values('due_parsed', na_position='last').head(3)
+                active = active.sort_values('due_parsed', na_position='last')
                 if active.empty:
                     st.info(tr('No upcoming orders. You are all caught up!'))
                 else:
-                    for _,r in active.iterrows():
-                        due_label = format_date(r['due_date']) if pd.notna(r['due_date']) else 'No deadline'
-                        overdue = pd.notna(r['due_parsed']) and r['due_parsed'].date() < now.date()
-                        row_class = 'nour-task nour-task-overdue' if overdue else 'nour-task'
-                        status_tone = {'Pending': 'pending', 'Confirmed': 'confirmed', 'Preparing': 'preparing', 'Ready': 'ready'}.get(str(r['status']), 'pending')
-                        overdue_label = ' - Overdue' if overdue else ''
-                        st.markdown(tr(f'<div class="{row_class}"><div><strong>Order #{int(r["id"])} · {html.escape(str(r["customer"]))}</strong><small>Due {html.escape(due_label)}{overdue_label}</small></div><span class="nour-status-{status_tone}">{html.escape(str(r["status"]))}</span></div>'), unsafe_allow_html=True)
+                    prep_orders = active[~active['status'].eq('Ready')]
+                    prep_items = item_display[item_display['order_id'].isin(prep_orders['id'])].copy()
+                    if prep_items.empty:
+                        st.markdown(
+                            tr(f'<div class="nour-task"><div><strong>{tr("Kitchen Prep Summary")}</strong>'
+                            f'<small>{tr("No upcoming items to prepare.")}</small></div></div>'),
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        prep_items['quantity'] = pd.to_numeric(prep_items['quantity'], errors='coerce').fillna(0)
+                        prep_totals = prep_items.groupby('Product', as_index=False)['quantity'].sum()
+                        prep_text = ' · '.join(
+                            f'{html.escape(str(row["Product"]))} — {int(row["quantity"]):,} '
+                            f'{tr("unit" if int(row["quantity"]) == 1 else "units")}'
+                            for _, row in prep_totals.iterrows()
+                        )
+                        st.markdown(
+                            tr(f'<div class="nour-task"><div><strong>{tr("Kitchen Prep Summary")}</strong>'
+                            f'<small>{prep_text}</small></div></div>'),
+                            unsafe_allow_html=True,
+                        )
+                upcoming = active.head(3)
+                for _,r in upcoming.iterrows():
+                    due_label = format_date(r['due_date']) if pd.notna(r['due_date']) else 'No deadline'
+                    due_time_value = r.get('fulfilment_time', '')
+                    due_time = '' if pd.isna(due_time_value) else str(due_time_value).strip()
+                    if due_time:
+                        due_label += f' · {due_time}'
+                    overdue = pd.notna(r['due_parsed']) and r['due_parsed'].date() < now.date()
+                    row_class = 'nour-task nour-task-overdue' if overdue else 'nour-task'
+                    status_tone = {'Pending': 'pending', 'Confirmed': 'confirmed', 'Preparing': 'preparing', 'Ready': 'ready'}.get(str(r['status']), 'pending')
+                    overdue_label = ' - Overdue' if overdue else ''
+                    st.markdown(tr(f'<div class="{row_class}"><div><strong>Order #{int(r["id"])} · {html.escape(str(r["customer"]))}</strong><small>Due {html.escape(due_label)}{overdue_label}</small></div><span class="nour-status-{status_tone}">{html.escape(str(r["status"]))}</span></div>'), unsafe_allow_html=True)
                 if st.button(tr('View all orders'), key='overview_manage_orders', use_container_width=True):
                     navigate_to('Order Management')
                     st.rerun()
@@ -816,58 +853,50 @@ if page == 'Overview':
                     navigate_to('Customers')
                     st.rerun()
 
-        from customer_location_analytics import build_location_metrics, render_location_map
-        location_metrics = build_location_metrics(
-            customers, orders, overview_start, overview_end,
-        )
-        with st.container(border=True, key='nour_customer_location_analytics'):
-            st.markdown(tr('#### Customer Location Analytics'))
-            location_mode = st.segmented_control(
-                tr('Measure'),
-                ['customers', 'orders'],
-                format_func=lambda value: tr(
-                    'By Customers' if value == 'customers' else 'By Orders'
-                ),
-                default='customers',
-                key='customer_location_measure',
-                selection_mode='single',
-            ) or 'customers'
-            customer_measure = location_mode == 'customers'
-            count_column = 'customer_count' if customer_measure else 'order_count'
-            percent_column = 'customer_percent' if customer_measure else 'order_percent'
-            count_label = tr('Customers') if customer_measure else tr('Orders')
-            known_total = location_metrics['known_customers'] if customer_measure else location_metrics['known_orders']
-            top_states = location_metrics['states'].sort_values(
-                [count_column, 'state'], ascending=[False, True],
-            )
-            top_state = top_states.iloc[0] if known_total else None
-            map_column, details_column = st.columns([1.45, 1], gap='large')
-            with map_column:
-                render_location_map(
-                    location_metrics,
-                    metric=count_column,
-                )
-                st.caption(
-                    tr('Boundaries: geoBoundaries gbOpen Malaysia ADM1 (2017), '
-                    'OpenStreetMap/Wambacher, ODbL 1.0.')
-                )
-            with details_column:
-                st.markdown(
-                    tr(tr('#### Top 5 Customer States')
-                    if customer_measure else tr('#### Top 5 States by Orders'))
-                )
-                if not known_total:
-                    st.info(tr('No known customer locations in this period.'))
-                else:
-                    for _, state_row in top_states.head(5).iterrows():
-                        st.markdown(
-                            tr(f"**{html.escape(str(state_row['state']))}**"
-                            f"<span style='float:right'>{state_row[percent_column]:.1f}% "
-                            f"· {int(state_row[count_column]):,} {html.escape(count_label)}</span>"),
-                            unsafe_allow_html=True,
+        from urllib.parse import quote
+        with st.container(border=True, key='nour_overview_payments'):
+            st.markdown(tr('#### Pending Payments (Unpaid Balances)'))
+            unpaid = valid[pd.to_numeric(valid['balance'], errors='coerce').fillna(0) > 0].copy()
+            unpaid = unpaid.sort_values('due_date', na_position='last')
+            if unpaid.empty:
+                st.info(tr('No unpaid balances in this period.'))
+            else:
+                customer_phones = {}
+                for customer in customers.to_dict('records'):
+                    if pd.isna(customer.get('id')):
+                        continue
+                    phone_value = customer.get('phone_number')
+                    if phone_value is None or pd.isna(phone_value) or not str(phone_value).strip():
+                        phone_value = customer.get('phone')
+                    if phone_value is None or pd.isna(phone_value):
+                        phone_value = ''
+                    customer_phones[int(customer['id'])] = str(phone_value)
+                for _, row in unpaid.iterrows():
+                    product_label = product_names_by_order.get(int(row['id']), '—')
+                    st.markdown(
+                        tr(f'<div class="nour-task"><div><strong>{html.escape(str(row["customer"]))}</strong>'
+                        f'<small>{html.escape(product_label)}</small></div>'
+                        f'<span>{html.escape(money(row["balance"]))}</span></div>'),
+                        unsafe_allow_html=True,
+                    )
+                    phone_snapshot = row.get('phone_snapshot')
+                    if phone_snapshot is None or pd.isna(phone_snapshot):
+                        phone_snapshot = ''
+                    phone = normalize_customer_phone(phone_snapshot)
+                    if not phone:
+                        phone = normalize_customer_phone(customer_phones.get(int(row['customer_id']), ''))
+                    if phone:
+                        message = (
+                            f"Hi {row['customer']}, just a gentle reminder that "
+                            f"{money(row['balance'])} is still outstanding for order #{int(row['id'])}. "
+                            "Please let me know if you have already made the payment. Thank you! "
+                            f"/ Hai {row['customer']}, ini peringatan mesra bahawa baki "
+                            f"{money(row['balance'])} untuk pesanan #{int(row['id'])} masih belum dibayar. "
+                            "Sila maklumkan jika bayaran telah dibuat. Terima kasih!"
                         )
-                        st.progress(float(state_row[percent_column]) / 100)
-        st.caption(tr('Revenue excludes cancelled orders. Gross profit = revenue minus recorded product costs; excludes other expenses.'))
+                        st.markdown(
+                            f'[{tr("Remind via WhatsApp")}](https://wa.me/{phone.lstrip("+")}?text={quote(message, safe="")})'
+                        )
 
 elif page=='Products':
     from products_ui import render_products

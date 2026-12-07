@@ -5,10 +5,13 @@ Imports are deliberate, previewed, and validated. No writes before confirmation.
 from display_preferences import tr
 import io
 import re
+import sqlite3
 from datetime import datetime
 import pandas as pd
 import streamlit as st
+import sqlite_db
 from sqlite_db import all_rows, add, edit, remove
+from malaysian_states import normalize as normalize_state
 
 STATUSES = {'Pending', 'Confirmed', 'Preparing', 'In Production', 'Ready', 'Completed', 'Cancelled'}
 CATEGORIES = {'Kuih Raya', 'Kuih Tradisional', 'Dessert'}
@@ -60,17 +63,19 @@ MASTER_COLUMNS = [
     'Selling Price', 'Unit Cost', 'Availability', 'Quantity', 'Unit Price',
     'Status', 'Amount Paid', 'Payment Method'
 ]
+MASTER_TEMPLATE_COLUMNS = [*MASTER_COLUMNS[:6], 'Customer State', *MASTER_COLUMNS[6:]]
+CUSTOMER_STATE_COLUMNS = ('Customer Phone', 'Customer State')
 
 
 def _master_template():
     return pd.DataFrame([
-        ['NS-001','2026-07-10','2026-07-13','Aina','0123456789','Pendang, Kedah',
+        ['NS-001','2026-07-10','2026-07-13','Aina','0123456789','Pendang, Kedah','Kedah',
          'Almond London','Kuih Raya',28,16,'Available',2,28,'Completed',70,'Transfer'],
-        ['NS-001','2026-07-10','2026-07-13','Aina','0123456789','Pendang, Kedah',
+        ['NS-001','2026-07-10','2026-07-13','Aina','0123456789','Pendang, Kedah','Kedah',
          'Tart Nenas','Kuih Raya',25,14,'Available',1,25,'Completed',70,'Transfer'],
-        ['NS-002','2026-08-01','2026-08-05','Siti','01123456789','Alor Setar, Kedah',
+        ['NS-002','2026-08-01','2026-08-05','Siti','01123456789','Alor Setar, Kedah','Kedah',
          'Bahulu','Kuih Tradisional',15,8,'Available',3,15,'Pending',0,''],
-    ], columns=MASTER_COLUMNS)
+    ], columns=MASTER_TEMPLATE_COLUMNS)
 
 
 def _master_validate(df, existing):
@@ -80,7 +85,7 @@ def _master_validate(df, existing):
     if len(df)>1000: return ['Maximum 1,000 rows per import.']
     customers={_phone(c.get('phone')):c for c in existing['customers'] if _phone(c.get('phone'))}
     products={_key(p.get('name')):p for p in existing['products']}
-    customer_file={}; product_file={}; orders_file={}
+    customer_file={}; customer_state_file={}; product_file={}; orders_file={}
     old_refs=set()
     for order in existing['orders']:
         match=re.search(r'\[HISTORICAL_IMPORT_REF:([^\]]+)\]',_clean(order.get('notes')))
@@ -96,6 +101,8 @@ def _master_validate(df, existing):
             if ']' in ref or '[' in ref: raise ValueError('Order Reference cannot contain [ or ]')
             if ref in old_refs: raise ValueError('Order Reference already imported: '+ref)
             if cat not in CATEGORIES: raise ValueError('Invalid product category')
+            raw_state = _clean(row.get('Customer State', ''))
+            state = normalize_state(raw_state) if raw_state else ''
             if status not in STATUSES: raise ValueError('Invalid order status')
             if _key(row['Availability']) not in ('available','inactive'):
                 raise ValueError('Availability must be Available or Inactive')
@@ -113,8 +120,16 @@ def _master_validate(df, existing):
             if phone in customer_file and customer_file[phone]!=cust_sig:
                 raise ValueError('Same phone has conflicting customer name/address in file')
             customer_file[phone]=cust_sig
+            if phone in customer_state_file and state and customer_state_file[phone]!=state:
+                raise ValueError('Same phone has conflicting Customer State values in file')
+            if state:
+                customer_state_file[phone]=state
             if phone in customers and _key(customers[phone].get('name'))!=_key(cname):
                 raise ValueError('Existing phone belongs to a different customer name')
+            if phone in customers and state:
+                existing_state = normalize_state(customers[phone].get('state'))
+                if existing_state and existing_state != state:
+                    raise ValueError('Existing customer has a different state')
             product_sig=(cat,price,cost,_key(row['Availability']))
             if pk in product_file and product_file[pk]!=product_sig:
                 raise ValueError('Same product has conflicting category/prices/availability in file')
@@ -140,14 +155,23 @@ def _master_insert(df):
     if issues: raise ValueError('Database changed since preview: '+'; '.join(issues[:5]))
     customer_map={_phone(c.get('phone')):c for c in fresh['customers'] if _phone(c.get('phone'))}
     product_map={_key(p.get('name')):p for p in fresh['products']}
-    counters={'customers':0,'products':0,'orders':0,'order_items':0,'payments':0}
+    counters={'customers':0,'customer_states_updated':0,'products':0,'orders':0,'order_items':0,'payments':0}
     # Existing products and customers are never overwritten.
     for _,r in df.iterrows():
         phone=_phone(r['Customer Phone']); key=_key(r['Product Name'])
+        raw_state = _clean(r.get('Customer State', ''))
+        state = normalize_state(raw_state) if raw_state else ''
         if phone not in customer_map:
-            customer_map[phone]=add('customers',{'name':_clean(r['Customer Name']),
-                'phone':phone,'address':_clean(r['Customer Address'])})
+            customer_values = {'name':_clean(r['Customer Name']),
+                'phone':phone,'address':_clean(r['Customer Address'])}
+            if state:
+                customer_values['state'] = state
+            customer_map[phone]=add('customers',customer_values)
             counters['customers']+=1
+        elif state and not normalize_state(customer_map[phone].get('state')):
+            edit('customers',customer_map[phone]['id'],{'state':state})
+            customer_map[phone]['state'] = state
+            counters['customer_states_updated'] += 1
         if key not in product_map:
             product_map[key]=add('products',{'name':_clean(r['Product Name']),
                 'category':_clean(r['Category']),'price':_money(r['Selling Price']),
@@ -184,11 +208,136 @@ def _master_insert(df):
     return counters
 
 
+def _customer_state_validate(df, existing):
+    missing = [column for column in CUSTOMER_STATE_COLUMNS if column not in df.columns]
+    if missing:
+        return ['Missing columns: ' + ', '.join(missing) + '.']
+    if df.empty:
+        return ['The customer-state file has no rows.']
+    if len(df) > 1000:
+        return ['Maximum 1,000 customer-state rows per import.']
+
+    customers = {
+        _phone(customer.get('phone') or customer.get('phone_number')): customer
+        for customer in existing
+        if _phone(customer.get('phone') or customer.get('phone_number'))
+    }
+    seen = set()
+    problems = []
+    for index, row in df.iterrows():
+        row_number = index + 2
+        try:
+            phone = _phone(row.get('Customer Phone', ''))
+            if not phone:
+                raise ValueError('Customer Phone is required.')
+            if phone in seen:
+                raise ValueError('Customer Phone appears more than once.')
+            seen.add(phone)
+
+            state = normalize_state(_clean(row.get('Customer State', '')))
+            if not state:
+                raise ValueError('Customer State is required.')
+            customer = customers.get(phone)
+            if customer is None:
+                raise ValueError('Customer phone does not match an existing customer.')
+            existing_state = normalize_state(customer.get('state'))
+            if existing_state and existing_state != state:
+                raise ValueError('Customer already has a different state.')
+        except (ValueError, TypeError) as error:
+            problems.append(f'Row {row_number}: {error}')
+    return problems
+
+
+def _customer_state_import(df):
+    customers = all_rows('customers')
+    problems = _customer_state_validate(df, customers)
+    if problems:
+        raise ValueError('Customer-state validation failed: ' + '; '.join(problems[:5]))
+
+    customers_by_phone = {
+        _phone(customer.get('phone') or customer.get('phone_number')): customer
+        for customer in customers
+    }
+    updates = []
+    for _, row in df.iterrows():
+        phone = _phone(row['Customer Phone'])
+        state = normalize_state(_clean(row['Customer State']))
+        customer = customers_by_phone[phone]
+        existing_state = normalize_state(customer.get('state'))
+        updates.append((int(customer['id']), state, bool(existing_state)))
+
+    updated = 0
+    order_snapshots_updated = 0
+    with sqlite_db.transaction() as connection:
+        for customer_id, state, already_set in updates:
+            if not already_set:
+                result = connection.execute(
+                    'UPDATE customers SET state = ? WHERE id = ? AND COALESCE(state, "") = ""',
+                    (state, customer_id),
+                )
+                if result.rowcount != 1:
+                    raise ValueError('A customer state changed during import. No state updates were saved.')
+                updated += 1
+            snapshots = connection.execute(
+                '''UPDATE orders SET customer_state_snapshot = ?
+                   WHERE customer_id = ? AND COALESCE(customer_state_snapshot, "") = ""''',
+                (state, customer_id),
+            )
+            order_snapshots_updated += snapshots.rowcount
+    return {'customers_updated': updated, 'order_snapshots_updated': order_snapshots_updated}
+
+
+def _render_customer_state_import():
+    with st.expander(tr('Fill missing customer states')):
+        st.caption(tr(
+            'Upload a CSV with one row per customer and the columns Customer Phone and Customer State. '
+            'Only blank customer states and blank order state snapshots are filled; existing states are never overwritten.'
+        ))
+        upload = st.file_uploader(
+            tr('Customer state CSV'),
+            type=['csv'],
+            key='customer_state_import_upload',
+        )
+        if upload is None:
+            return
+        try:
+            frame = _read(upload)
+            existing = all_rows('customers')
+            problems = _customer_state_validate(frame, existing)
+            if problems:
+                st.error(tr(f'{len(problems)} validation issue(s). Nothing updated.'))
+                for problem in problems[:30]:
+                    st.write('• ' + tr(problem))
+                return
+            st.dataframe(frame, hide_index=True, use_container_width=True)
+            st.success(tr(f'Validated {len(frame)} customer-state row(s). No changes made yet.'))
+            confirm = st.checkbox(
+                tr('I reviewed the customer-to-state matches and backed up my data.'),
+                key='customer_state_import_confirm',
+            )
+            if st.button(
+                tr('Update missing customer states'),
+                type='primary',
+                disabled=not confirm,
+                key='customer_state_import_commit',
+            ):
+                result = _customer_state_import(frame)
+                st.cache_data.clear()
+                st.success(tr(
+                    f"Updated {result['customers_updated']} customer state(s) and "
+                    f"{result['order_snapshots_updated']} blank order state snapshot(s)."
+                ))
+                st.rerun()
+        except (ValueError, OSError, sqlite3.Error, pd.errors.ParserError) as error:
+            st.error(tr(f'Unable to update customer states: {error}'))
+
+
 def render_data_import():
     st.title(tr('Import All Data · One Excel File'))
     st.caption(tr('One Google Sheets table for customers, products, orders, dates and payments.'))
     st.warning(tr('Back up the local SQLite database before a large import. A failed import can leave some records saved. Check records before retrying.'))
     st.info(tr('One row per product within an order. Repeat Order Reference and payment amount for multi-product orders. The payment is saved only once per order.'))
+    _render_customer_state_import()
     template=_master_template()
     from io import BytesIO
     bio=BytesIO()
@@ -201,7 +350,7 @@ def render_data_import():
     st.download_button(tr('↓ Download One-File Excel Template'),bio.getvalue(),
                        file_name='NourSweets_Master_Orders.xlsx',
                        mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    st.caption(tr('Template includes 3 sample rows. Replace sample data before importing. Dates must use YYYY-MM-DD.'))
+    st.caption(tr('Template includes 3 sample rows. Replace sample data before importing. Dates must use YYYY-MM-DD. Customer State is optional for older files.'))
     upload=st.file_uploader(tr('Upload one Excel (.xlsx) or CSV file, max 5 MB'),
                             type=['xlsx','csv'],key='master_import_upload')
     if upload is None: return
@@ -219,9 +368,24 @@ def render_data_import():
         new_phones=set(_phone(v) for v in df['Customer Phone']) - set(_phone(c.get('phone')) for c in existing['customers'])
         new_products=set(_key(v) for v in df['Product Name']) - set(_key(p.get('name')) for p in existing['products'])
         st.success(tr('Validation passed. No changes made yet.'))
+        state_updates = 0
+        if 'Customer State' in df.columns:
+            existing_by_phone = {
+                _phone(customer.get('phone') or customer.get('phone_number')): customer
+                for customer in existing['customers']
+            }
+            state_updates = len({
+                _phone(row['Customer Phone'])
+                for _, row in df.iterrows()
+                if _phone(row['Customer Phone'])
+                and _phone(row['Customer Phone']) in existing_by_phone
+                and _clean(row.get('Customer State', ''))
+                and not normalize_state(existing_by_phone[_phone(row['Customer Phone'])].get('state'))
+            })
         st.info(tr(f'Preview: {len(new_phones)} new customers · {len(new_products)} new products · '
-                f'{df["Order Reference"].nunique()} orders · {len(df)} order items. '
-                'Existing customers/products will be reused, not overwritten.'))
+                f'{df["Order Reference"].nunique()} orders · {len(df)} order items · '
+                f'{state_updates} existing customer state(s) to fill. '
+                'Existing customer/product data will not be overwritten.'))
         agree=st.checkbox(tr('I have reviewed the file and backed up my data.'),key='master_import_confirm')
         if st.button(tr('Import All Data to SQLite'),type='primary',disabled=not agree,key='master_import_commit'):
             try:
