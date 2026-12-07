@@ -134,15 +134,15 @@ def _calendar(state, key):
 
 
 @overload
-def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: Literal[True]) -> tuple[pd.DataFrame, str, date, date]: ...
+def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: Literal[True], show_period_caption: bool = True) -> tuple[pd.DataFrame, str, date, date]: ...
 
 @overload
-def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: Literal[False] = False) -> tuple[pd.DataFrame, str]: ...
+def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: Literal[False] = False, show_period_caption: bool = True) -> tuple[pd.DataFrame, str]: ...
 
 @overload
-def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: bool) -> tuple[pd.DataFrame, str, date, date] | tuple[pd.DataFrame, str]: ...
+def sales_date_filter(frame: pd.DataFrame, key: str, *, return_period: bool, show_period_caption: bool = True) -> tuple[pd.DataFrame, str, date, date] | tuple[pd.DataFrame, str]: ...
 
-def sales_date_filter(frame, key, *, return_period=False):
+def sales_date_filter(frame, key, *, return_period=False, show_period_caption=True):
     today = datetime.now(ZoneInfo('Asia/Kuala_Lumpur')).date()
     if STATE_KEY not in st.session_state:
         st.session_state[STATE_KEY] = new_state(today)
@@ -172,7 +172,8 @@ def sales_date_filter(frame, key, *, return_period=False):
     # Callbacks execute before rendering, so every consumer sees the same applied bounds.
     start, end = state['start'], state['end']
     active_mode = state['mode'] if shortcut == 'Custom' else shortcut
-    st.caption(tr(f'{active_mode}: {start:%d %b %Y} – {end:%d %b %Y} (Asia/Kuala_Lumpur)'))
+    if show_period_caption:
+        st.caption(tr(f'{active_mode}: {start:%d %b %Y} – {end:%d %b %Y} (Asia/Kuala_Lumpur)'))
     filtered = filter_period(frame, start, end)
     result = (filtered, active_mode, start, end)
     return result if return_period else result[:2]

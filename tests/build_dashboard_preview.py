@@ -4,7 +4,7 @@ import ast
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'app.py').read_text(encoding='utf-8')
 tree = ast.parse(source)
-functions = '\n\n'.join(ast.unparse(node) for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('sales_date_filter', 'money', 'monthly_revenue_chart'))
+functions = '\n\n'.join(ast.unparse(node) for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('sales_date_filter', 'money', 'monthly_revenue_chart', 'normalize_customer_phone'))
 start = source.index('shell_now = datetime.now')
 end = source.index('render_section_navigation()', start)
 header = source[start:end]
@@ -19,7 +19,7 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-import base64,html
+import base64,html,re
 from datetime import datetime,date,timedelta
 from zoneinfo import ZoneInfo
 from navigation import ROUTE_LABELS, render_primary_navigation, go_back
@@ -56,8 +56,8 @@ def navigate_to(route):
 if st.session_state.get('preview_target'):
     st.info('Opened: '+st.session_state.preview_target)
 today=datetime.now(ZoneInfo('Asia/Kuala_Lumpur')).date()
-orders=pd.DataFrame([dict(id=i,customer_id=i,customer='Example Customer '+str(i),ordered_at=str(today-timedelta(days=i-1))+'T02:00:00Z',due_date=str(today+timedelta(days=2)),status='Pending',fulfilment_method='Delivery' if i==1 else 'Pickup',delivery_state='Selangor' if i==1 else '',customer_state_snapshot='Johor' if i==1 else 'Perak',revenue=12345678.12,profit=234567.12,paid=25.,balance=12345653.12) for i in range(1,4)])
-customer_rows=[{'id':1,'name':'Example Customer 1','state':'Selangor'},{'id':2,'name':'Example Customer 2','state':'Johor'},{'id':3,'name':'Example Customer 3','state':'Perak'}]
+orders=pd.DataFrame([dict(id=i,customer_id=i,customer='Example Customer '+str(i),phone_snapshot='0123456789',ordered_at=str(today-timedelta(days=i-1))+'T02:00:00Z',due_date=str(today+timedelta(days=2)),status='Pending',fulfilment_method='Delivery' if i==1 else 'Pickup',delivery_state='Selangor' if i==1 else '',customer_state_snapshot='Johor' if i==1 else 'Perak',revenue=12345678.12,profit=234567.12,paid=25.,balance=12345653.12) for i in range(1,4)])
+customer_rows=[{'id':1,'name':'Example Customer 1','phone':'0123456789','state':'Selangor'},{'id':2,'name':'Example Customer 2','phone':'0123456789','state':'Johor'},{'id':3,'name':'Example Customer 3','phone':'0123456789','state':'Perak'}]
 customers=pd.DataFrame(customer_rows)
 items=pd.DataFrame([dict(order_id=1,product_id=1,quantity=3)])
 d={'products':[{'id':1,'name':'Demo product'}],'customers':customer_rows}

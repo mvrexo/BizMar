@@ -68,42 +68,50 @@ class BusinessIntelligenceTests(unittest.TestCase):
         cards = [card for item in app.markdown for card in
                  re.findall(r'<div class="nour-stat nour-stat-[^"]+">.*?</div></div>', item.value, re.S)]
         self.assertEqual(len(cards), 4)
-        for label in ('Total Orders', 'Total Revenue', 'Total Profits', 'Outstanding Balance'):
+        for label in ('Total Orders', 'Total Sales', 'Total Profits', 'Outstanding Balance'):
             self.assertTrue(any(label in card for card in cards))
+        sales_card = next(card for card in cards if 'Total Sales' in card)
+        self.assertIn('collected', sales_card)
+        self.assertIn('After ingredient costs', next(card for card in cards if 'Total Profits' in card))
+        self.assertIn('Unpaid deposits &amp; balances', next(card for card in cards if 'Outstanding Balance' in card))
+        self.assertNotIn('Not enough data', ''.join(item.value for item in app.markdown))
+        self.assertFalse(any('Asia/Kuala_Lumpur' in item.value for item in app.caption))
+        self.assertFalse(any('Customer Location Analytics' in item.value for item in app.markdown))
+        self.assertFalse(any('Revenue excludes cancelled orders' in item.value for item in app.caption))
+        self.assertTrue(any('Pending Payments (Unpaid Balances)' in item.value for item in app.markdown))
+        self.assertTrue(any(
+            'Kitchen Prep Summary' in item.value and 'Demo product — 3 units' in item.value
+            for item in app.markdown
+        ))
+        self.assertTrue(any('Remind via WhatsApp' in item.value for item in app.markdown))
+        self.assertTrue(any('https://wa.me/60123456789?text=' in item.value for item in app.markdown))
         orders_card = next(card for card in cards if 'Total Orders' in card)
         self.assertIn('>1</div>', orders_card)
         insights = {metric.label: metric.value for metric in app.metric}
         self.assertEqual({key: insights[key] for key in (
-            'Top-Selling Product', 'Top Sales State', 'Average Order Value',
-            'Completion Rate',
+            'Top-Selling Product', 'Fulfillment Split', 'Avg. Customer Spend',
+            'Orders Ready / Delivered',
         )}, {
             'Top-Selling Product': 'Demo product',
-            'Top Sales State': 'Selangor',
-            'Average Order Value': 'RM 12,345,678.12',
-            'Completion Rate': '0%',
+            'Fulfillment Split': 'Self-Pickup 0 · Delivery / Postage 1',
+            'Avg. Customer Spend': 'RM 12,345,678.12',
+            'Orders Ready / Delivered': '0%',
         })
         charts = app.get('plotly_chart')
-        self.assertEqual(len(charts), 3)
-        sales_chart, product_chart, location_map = (
+        self.assertEqual(len(charts), 2)
+        sales_chart, product_chart = (
             json.loads(chart.proto.spec) for chart in charts
         )
         self.assertEqual(sales_chart['data'][0]['type'], 'scatter')
         self.assertIn('lines', sales_chart['data'][0]['mode'])
         self.assertEqual(sales_chart['layout']['xaxis']['tickformat'], '%b %Y')
         self.assertEqual(sales_chart['layout']['yaxis']['title']['text'], 'Revenue (RM)')
-        self.assertEqual(location_map['data'][0]['type'], 'choropleth')
-        self.assertEqual(len(location_map['data'][0]['locations']), 16)
         sales_title = sales_chart['layout'].get('title', {}).get('text', '')
         product_title = product_chart['layout'].get('title', {}).get('text', '')
         self.assertEqual(sales_title, '')
         self.assertEqual(product_title, '')
         self.assertNotEqual(sales_title, 'undefined')
         self.assertNotEqual(product_title, 'undefined')
-        app.segmented_control(key='customer_location_measure').set_value('orders').run(timeout=45)
-        self.assertFalse(app.exception)
-        self.assertTrue(any('Top 5 States by Orders' in item.value for item in app.markdown))
-        order_map = json.loads(app.get('plotly_chart')[2].proto.spec)
-        self.assertIn('Orders:', order_map['data'][0]['hovertemplate'])
 
     def test_daily_counts_and_zero_days(self):
         result = BI.daily_order_volume(self.orders, START, END)

@@ -100,6 +100,7 @@ color: var(--forest-text);
 :is([data-testid="stMain"],[data-testid="stPopoverBody"],[role="dialog"]) .st-key-nour_overview :is(.nour-stat,.nour-task,.nour-customer),
 :is([data-testid="stMain"],[data-testid="stPopoverBody"],[role="dialog"]) .st-key-nour_overview_sales,
 :is([data-testid="stMain"],[data-testid="stPopoverBody"],[role="dialog"]) .st-key-nour_overview_orders,
+:is([data-testid="stMain"],[data-testid="stPopoverBody"],[role="dialog"]) .st-key-nour_overview_payments,
 :is([data-testid="stMain"],[data-testid="stPopoverBody"],[role="dialog"]) .st-key-nour_overview_products,
 :is([data-testid="stMain"],[data-testid="stPopoverBody"],[role="dialog"]) .st-key-nour_overview_customers,
 :is([data-testid="stMain"],[data-testid="stPopoverBody"],[role="dialog"]) .st-key-bizmar_settings [data-testid="stForm"],
